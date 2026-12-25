@@ -2070,22 +2070,26 @@ async function runSearchRuntimeSuite(ctx) {
         // CUJ 43: Polity focus — per-regime profile (割据/并立政权) inside the chronicle pane
         const polProfiles = loreData.POLITY_PROFILES || [];
         assert(polProfiles.length >= 105, `Expected >= 105 curated polity profiles, got ${polProfiles.length}`);
+        const NON_DYNASTIC_POLITIES = new Set(['jiefangqu']);
         const polKeySet = new Set();
         for (const p of polProfiles) {
           assert(!polKeySet.has(p.key), `Duplicate polity key ${p.key}`);
           polKeySet.add(p.key);
+          const nonDynastic = NON_DYNASTIC_POLITIES.has(p.key);
           assert(
-            p.zh && p.en && p.seatZh && p.seatEn && p.summaryZh && p.summaryEn && p.from <= p.to,
+            p.zh && p.en && (nonDynastic || (p.seatZh && p.seatEn)) && p.summaryZh && p.summaryEn && p.from <= p.to,
             `Polity ${p.key} must define bilingual name, seat, summary and a valid span`
           );
           assert(
-            !/[\u4e00-\u9fff]/.test(`${p.en}${p.seatEn}${p.summaryEn}${p.rulersEn || ''}`),
+            !/[\u4e00-\u9fff]/.test(`${p.en}${p.seatEn || ''}${p.summaryEn}${p.rulersEn || ''}`),
             `Polity ${p.key} English fields must be CJK-free`
           );
           const pDesc = { ...p, curated: true };
           assert(
-            Boolean(ctrl._polityRulers(pDesc)),
-            `Polity ${p.key} must expose non-empty ruler lineage via rulersZh/rulersEn or monarchPrefix`
+            nonDynastic ? !ctrl._polityRulers(pDesc) : Boolean(ctrl._polityRulers(pDesc)),
+            nonDynastic
+              ? `Polity ${p.key} must not expose a ruler/dynasty lineage`
+              : `Polity ${p.key} must expose non-empty ruler lineage via rulersZh/rulersEn or monarchPrefix`
           );
           const pEvents = ctrl._polityEvents(pDesc);
           assert(
@@ -2557,6 +2561,16 @@ async function runSearchRuntimeSuite(ctx) {
           ctrl.locale = 'en';
           ctrlProto._renderChroniclePane.call(ctrl, ctrl.dynasties[ctrl.dynastyIdx]);
           assert(polEls.get('dynasty-summary').textContent.includes('retained the imperial title at home while addressing Han as king'));
+          ctrl.locale = 'zh';
+          ctrl.closePolity();
+          // The Song overview preserves the 286 BCE conquest year and attributes the tripartite campaign to the Shiji account.
+          ctrl.jumpToYear(-300);
+          ctrl.openPolityByKey('song_state');
+          assert.strictEqual(ctrl.activePolity.key, 'song_state');
+          assert(polEls.get('dynasty-summary').textContent.includes('前286年齐灭宋；《史记·宋微子世家》另载齐、魏、楚伐宋并三分其地'));
+          ctrl.locale = 'en';
+          ctrlProto._renderChroniclePane.call(ctrl, ctrl.dynasties[ctrl.dynastyIdx]);
+          assert(polEls.get('dynasty-summary').textContent.includes('Qi conquered Song in 286 BCE; the Shiji’s account of Song’s ruling house also records a campaign and partition by Qi, Wei and Chu'));
           ctrl.locale = 'zh';
           ctrl.closePolity();
           // Bare-name monarch with personKey (松赞干布) must render as clickable link in Chinese mode
